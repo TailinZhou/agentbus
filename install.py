@@ -66,6 +66,12 @@ def install_claude_hooks():
             break
         else:
             entries.append({"hooks": [dict(type="command", command=cmd, asyncRewake=True, timeout=604800)]})
+    entries = hooks.setdefault("PostToolUse", [])
+    matcher = "^mcp__agentbus__bus_inbox$"
+    if not any(e.get("matcher") == matcher and any(h.get("command") == cmd
+               for h in e.get("hooks", [])) for e in entries):
+        entries.append({"matcher": matcher, "hooks": [
+            dict(type="command", command=cmd, timeout=10)]})
     if json.loads(raw.decode("utf-8-sig")) != settings:
         if path.exists():
             shutil.copy2(path, path.with_name(f"settings.agentbus-{time.time_ns()}.bak"))

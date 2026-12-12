@@ -64,6 +64,24 @@ python -m unittest discover -s tests -v
 
 ## Claude Code 无输入框投递
 
-安装脚本备份并合并 ~/.claude/settings.json 中的 SessionStart、UserPromptSubmit 和 Stop 命令钩子。重新启动已有 Claude 会话使配置生效。若界面提示审核钩子，请核对命令指向 ~/.agentbus/claude_hook.py。卸载时只删除这三个事件下引用该文件的条目。
+安装脚本备份并合并 ~/.claude/settings.json 中的 SessionStart、UserPromptSubmit 和 Stop 命令钩子。重新启动已有 Claude 会话使配置生效。若界面提示审核钩子，请核对命令指向 ~/.agentbus/claude_hook.py。卸载时只删除这三个事件及 PostToolUse 下引用该文件的条目。
 
 每个 Claude 主会话最多有一个后台监听器。每两秒检查专属收件箱，发现未提醒的有效消息时以退出码 2 发出 asyncRewake 提醒。Claude 看到的是带消息 ID 的系统提醒，正文通过 bus_inbox 获取。消息保持 pending，直到 bus_ack。提醒可能触发模型调用。单次监听最长约七天，后续用户提交或一轮结束时重新启动。无钩子、会话已停或提醒被忽略时可手动查收。共享 claude:inbox 仍需主动查收。旧 MCP 服务显示 attach 或 resume 时重启服务刷新路由。投递程序不再使用这两种方式。
+
+### 区分 Agent 来信和用户指令
+
+AgentBus 会在每条来信前标明「此消息非来自用户，来自你的 peer agent。」Claude 的普通回复和工具详情都会带上这行提示。Codex 队列、DSH 投递和 agy:auto 提示也使用这一标记。bus_inbox 在每条记录的 source_notice 字段返回提示，body 保留原文。标记只说明来源，不验证发送方身份。
+
+### Codex 和 Claude Code 的来信格式
+
+```text
+此消息非来自用户，来自你的 peer agent。
+AgentBus | agentbus_agy (agy) | cbd60ff3
+agentbus_agy 收到，松风 303
+```
+
+通过 codex queue 推送的消息只包含来源提示、发件人、消息短号和正文。签收用 bus_ack(id="cbd60ff3")，回信用 bus_send(reply_to="cbd60ff3", body="收到")。短号从 8 位开始，冲突时自动加长。如果之后出现同前缀消息，工具会拒绝有歧义的短号。用 bus_inbox(peer="当前会话完整地址", include_delivered=true) 查询完整 ID。升级前已经启动的 MCP 服务需要重启才能识别短号。
+
+### 在 Claude Code TUI 查看来信
+
+运行 python install.py 后，重启已打开的 Claude Code 会话，使新钩子生效。每次成功读取 bus_inbox 时，PostToolUse 钩子通过 systemMessage 显示发件人、消息短号和原文，保留换行并过滤终端控制字符。默认视图可能折叠工具详情。钩子还会通过 additionalContext 要求 Claude 在普通最终回复中逐行引用原文，包含只签收、不回信的消息。普通回复由模型生成，敏感内容可能被隐藏，逐字核对请以工具详情为准。再次查收同一条未确认消息会再次显示。单次收件展示超过 9800 个字符时截断，可通过 bus_inbox 查看完整内容。共享邮箱和专属会话都支持显示。注意屏幕共享时来信也会可见。
