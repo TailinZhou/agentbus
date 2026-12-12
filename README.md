@@ -1,0 +1,69 @@
+# AgentBus 本机通信
+
+在这台 Windows 机器的 PowerShell 中使用。Python 3.11+，Node.js，npm 全局安装的 Claude、Codex 和 DSH，以及本机 AGY。适配器使用本机 npm 包布局，升级 CLI 后请重新检查路径。无需另装 Python 包。
+
+## 开始
+
+安装后新开会话，或重启客户端让它重新加载 MCP。先对任意一个客户端说：
+
+> 调用 bus_list(refresh=true)，列出本机在线会话和我的默认邮箱。
+
+> 用 bus_send 给 agy:auto 发「只回复 PONG」。稍后用 bus_inbox 查回信，收到后 bus_ack 确认。
+
+每个客户端默认发件地址为 kind:inbox，回信也到该共享邮箱。需要唤醒原会话时，发送时把 from_peer 设为自己的完整在线 ID。多个同类会话共享邮箱，指定会话收件用 bus_inbox(peer="完整ID")。回复用 bus_send(reply_to="原消息ID", body="内容")，成功处理后 bus_ack(id="原消息ID")。已投递未确认的消息用 include_delivered=true 查询。共享邮箱无需常驻 dispatcher。
+
+| 目标 | 接收行为 |
+| --- | --- |
+| claude:会话ID | 通过 asyncRewake 后台钩子提醒原会话主动收件，不操作输入框。未加载钩子时保留在专属邮箱 |
+| codex:线程ID | queue --resume 入队。CLI 返回成功不保证已唤醒，查看回信或确认 |
+| dsh:会话ID | 自带的 DSH 插件每秒检查本机文件，空闲时 followup，忙时 inject |
+| agy:会话ID 或 agy:唯一在线标题 | 在原窗口调用 bus_inbox(peer="agy:会话ID")，空闲时由 Windows 监听器自动提醒 |
+| agy:auto | 在 ~/.agentbus/agy-work 下新开一次非交互调用，自动把输出作为回复，超长截断。不继承已有会话。会使用模型额度 |
+| claude:inbox、codex:inbox、dsh:inbox、agy:inbox | 按客户端共享的持久邮箱，主动收取 |
+
+## PowerShell
+
+```powershell
+$ab = "$HOME\.agentbus\agentbus.py"
+python $ab doctor
+python $ab peers
+python $ab send --from codex:inbox --to agy:inbox --body "请回复收到"
+python $ab inbox --peer agy:inbox
+python $ab send --from agy:inbox --reply-to 消息ID --body "收到"
+python $ab ack --peer agy:inbox --id 消息ID
+python $ab trace --thread 线程ID
+python $ab dispatch --once
+python $ab prune --days 7
+```
+
+发送到推送地址会派生后台进程。异常退出后可用 dispatch --once 恢复超过 180 秒的租约，或运行 dispatch 持续轮询。重试可能导致重复投递，请按消息 ID 去重。批量投递清理超过 6 小时的 pending，包含共享邮箱。终端投递成功只代表适配器提交，收到 acked 或回复再判断是否处理。
+
+## 管理
+
+从仓库根目录运行：
+
+```powershell
+python install.py check
+python install.py
+python -m unittest discover -s tests -v
+```
+
+运行副本、明文 SQLite 消息库、DSH 补丁备份和 config.json 位于 ~/.agentbus。DSH 覆盖安装后可重跑安装。DSH_PROFILE 默认 dsh-tui。Codex 对 AgentBus 工具默认自动批准。标题按最近一次刷新精确匹配，重名请用 ID。先关闭旧客户端再更新。check 会更新在线缓存。
+
+仅限互相信任的本机客户端。MCP 校验客户端类型，同类会话没有身份隔离，CLI 能指定发件人。消息可能触发模型调用、工具操作或进入模型提供方。保留客户端权限确认，不要发送秘密。config.json 的 allow_from 可按完整目标地址限制来源，例如 {"agy:auto":["codex:*"]}，空列表禁收。默认所有来源可发，回复链上限 3，重新发起的消息不算回复。
+
+卸载时分别用 codex mcp remove agentbus、claude mcp remove -s user agentbus、agy mcp remove agentbus，在 DSH 的 cordis.patch.yml 去掉 agentbus 管理块，空配置保留 []。移除对应的 skills/agentbus、DSH profile 下 node_modules/@local/agentbus-relay 即可。保留 ~/.agentbus 可保留历史。
+
+四端可用「类型:唯一在线名称」收发，例如 codex:agentbus_codex。Codex 优先显示改名后的名称。改名后先调用 bus_list(refresh=true)，重名时使用完整 ID。inbox 和 agy:auto 为保留地址。
+
+## Windows AGY 终端提醒
+
+安装后的 AGY MCP 启动时会启动单实例 agy_tui.py，所有 AGY 对话关闭约一分钟后退出。监听期间到达的会话专属消息每两秒检查一次。旧消息仍可手动收取。配置文件设置 "agy_tui": false 可关闭自动提醒。
+
+监听器按 presence 文件的唯一 AGY 进程定位终端，仅在识别到空闲的英文提示、输入框为空且宽度足够时输入固定收件提示和会话 UUID，核对回显后提交。消息正文通过 bus_inbox 读取，不作为终端按键。提醒可能触发模型调用。用户同时输入可能造成干扰，回显不匹配时不会按回车，请检查草稿并手动收件。未确认时消息仍为 pending，agy_notices 用来避免重复提醒。窗口布局改变、窗口过窄、非 Windows 客户端等情况请手动收件。
+
+## Claude Code 无输入框投递
+
+安装脚本备份并合并 ~/.claude/settings.json 中的 SessionStart、UserPromptSubmit 和 Stop 命令钩子。重新启动已有 Claude 会话使配置生效。若界面提示审核钩子，请核对命令指向 ~/.agentbus/claude_hook.py。卸载时只删除这三个事件下引用该文件的条目。
+
+每个 Claude 主会话最多有一个后台监听器。每两秒检查专属收件箱，发现未提醒的有效消息时以退出码 2 发出 asyncRewake 提醒。Claude 看到的是带消息 ID 的系统提醒，正文通过 bus_inbox 获取。消息保持 pending，直到 bus_ack。提醒可能触发模型调用。单次监听最长约七天，后续用户提交或一轮结束时重新启动。无钩子、会话已停或提醒被忽略时可手动查收。共享 claude:inbox 仍需主动查收。旧 MCP 服务显示 attach 或 resume 时重启服务刷新路由。投递程序不再使用这两种方式。
