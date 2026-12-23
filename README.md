@@ -17,7 +17,7 @@
 | claude:会话ID | 通过 asyncRewake 后台钩子提醒原会话主动收件，不操作输入框。未加载钩子时保留在专属邮箱 |
 | codex:线程ID | queue --resume 入队。CLI 返回成功不保证已唤醒，查看回信或确认 |
 | dsh:会话ID | 自带的 DSH 插件每秒检查本机文件，空闲时 followup，忙时 inject |
-| agy:会话ID 或 agy:唯一在线标题 | 在原窗口调用 bus_inbox(peer="agy:会话ID")，空闲时由 Windows 监听器自动提醒 |
+| agy:会话ID 或 agy:唯一在线标题 | Windows 命令行版通过终端监听器提醒，Antigravity 桌面端通过本机 Hub 提醒原会话 |
 | agy:auto | 在 ~/.agentbus/agy-work 下新开一次非交互调用，自动把输出作为回复，超长截断。不继承已有会话。会使用模型额度 |
 | claude:inbox、codex:inbox、dsh:inbox、agy:inbox | 按客户端共享的持久邮箱，主动收取 |
 
@@ -55,6 +55,12 @@ python -m unittest discover -s tests -v
 卸载时分别用 codex mcp remove agentbus、claude mcp remove -s user agentbus、agy mcp remove agentbus，在 DSH 的 cordis.patch.yml 去掉 agentbus 管理块，空配置保留 []。移除对应的 skills/agentbus、DSH profile 下 node_modules/@local/agentbus-relay 即可。保留 ~/.agentbus 可保留历史。
 
 四端可用「类型:唯一在线名称」收发，例如 codex:agentbus_codex。Codex 优先显示改名后的名称。改名后先调用 bus_list(refresh=true)，重名时使用完整 ID。inbox 和 agy:auto 为保留地址。
+
+## Windows Antigravity 桌面端
+
+刷新时同时检查 ~/.gemini/antigravity 和 ~/.gemini/antigravity-cli 的在线标记。桌面会话的 route 为 desktop。发送时核对持有标记的进程和本机 Hub，等待会话空闲后调用 SendUserCascadeMessage。忙碌期间每十秒重新检查，到达消息有效期后停止。桌面端需要启用 AgentBus MCP，工具调用遵循客户端权限设置。
+
+提示只包含固定说明和标识符。通过 bus_inbox(peer="agy:会话ID", include_delivered=true) 读取正文。delivered 表示 Hub 接受提示，acked 表示对方签收。更新运行副本后，已运行的 MCP 服务需要重新加载。
 
 ## Windows AGY 终端提醒
 
