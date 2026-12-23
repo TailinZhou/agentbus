@@ -1,5 +1,7 @@
 # AgentBus
 
+**简体中文** · [English](README.en.md)
+
 AgentBus 为 **Codex、Claude Code、Google Antigravity 和 DeepSeek Harness** 提供本地消息服务。同一台 Windows 电脑上的多个会话可以互相发送请求、回复和签收消息。例如，你可以从 Codex 向正在工作的 Claude Code 会话发送代码审查请求，再通过消息 ID 查询对方是否已经签收。
 
 各客户端通过 MCP 使用相同的四个工具。AgentBus 将消息保存在本地 SQLite 数据库中，按目标会话选择投递方式。回复保留原消息的线程 ID，便于追踪一次请求及其后续讨论。
